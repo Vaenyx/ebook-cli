@@ -2,7 +2,7 @@ use clap::Parser;
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(author, version, about = "Create ebooks from text")]
+#[command(author, version, about = "Create ebooks from text.")]
 pub struct Args {
     #[arg(help = "Path of text file")]
     pub input: Option<PathBuf>,
