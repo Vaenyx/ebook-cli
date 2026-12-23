@@ -1,8 +1,11 @@
 use clap::Parser;
-use msedge_tts::tts::{SpeechConfig, client::connect};
+use msedge_tts::tts::{
+    SpeechConfig,
+    stream::{SynthesizedResponse, msedge_tts_split},
+};
 use std::{
     fs,
-    io::{self, Read},
+    io::{self, Read, Write},
 };
 
 mod args;
@@ -27,11 +30,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         volume: 0,
     };
 
-    let mut tts = connect()?;
+    let (mut sender, mut reader) = msedge_tts_split()?;
+    let mut file = fs::File::create(&args.out)?;
 
-    let audio = tts.synthesize(&content, &config)?;
+    sender.send(&content, &config)?;
 
-    std::fs::write(&args.out, &audio.audio_bytes)?;
+    while reader.can_read() {
+        match reader.read()? {
+            Some(SynthesizedResponse::AudioBytes(bytes)) => {
+                file.write_all(&bytes)?;
+            }
+            Some(SynthesizedResponse::AudioMetadata(_metadata)) => {}
+            None => {}
+        }
+    }
 
     Ok(())
 }
