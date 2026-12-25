@@ -8,19 +8,30 @@ use std::{
     io::{self, Read, Write},
 };
 
+use crate::pb::get_progress_bar;
+
 mod args;
+mod pb;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = args::Args::parse();
 
-    let content = match args.input {
-        Some(path) => fs::read_to_string(path)?,
+    let (content, source) = match args.input {
+        Some(path) => (
+            fs::read_to_string(&path)?,
+            path.to_string_lossy().into_owned(),
+        ),
         None => {
             let mut buffer = String::new();
             io::stdin().read_to_string(&mut buffer)?;
-            buffer
+            (buffer, "stdin".to_string())
         }
     };
+
+    let total_words = content.split_whitespace().count() as u64;
+
+    let pb = get_progress_bar(&total_words);
+    pb.set_message(source);
 
     let config = SpeechConfig {
         voice_name: "en-US-AndrewNeural".into(),
@@ -34,16 +45,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut file = fs::File::create(&args.out)?;
 
     sender.send(&content, &config)?;
-
     while reader.can_read() {
         match reader.read()? {
             Some(SynthesizedResponse::AudioBytes(bytes)) => {
                 file.write_all(&bytes)?;
             }
-            Some(SynthesizedResponse::AudioMetadata(_metadata)) => {}
+            Some(SynthesizedResponse::AudioMetadata(metadata)) => {
+                let word_count = metadata
+                    .iter()
+                    .filter(|m| m.metadata_type.as_deref() == Some("WordBoundary"))
+                    .count() as u64;
+                pb.inc(word_count);
+            }
             None => {}
         }
     }
 
+    pb.finish_and_clear();
+
+    println!("Saved as {}", args.out);
     Ok(())
 }
